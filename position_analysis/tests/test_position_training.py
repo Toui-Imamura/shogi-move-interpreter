@@ -142,3 +142,55 @@ def test_backward():
         assert torch.isfinite(
             parameter.grad
         ).all()
+
+
+@pytest.mark.parametrize(
+    "hidden1,hidden2,expected",
+    [
+        (16, 8, 353),
+        (32, 16, 961),
+        (64, 32, 2945),
+        (128, 64, 9985),
+        (256, 128, 36353),
+    ],
+)
+def test_variable_architecture(
+    hidden1,
+    hidden2,
+    expected,
+):
+
+    model = PositionMLP(
+        input_dim=12,
+        hidden1=hidden1,
+        hidden2=hidden2,
+        activation="clipped_relu",
+    )
+
+    assert sum(
+        p.numel()
+        for p in model.parameters()
+    ) == expected
+
+    X = torch.randn(32, 12)
+    y = torch.randn(32)
+
+    output = model(X)
+
+    assert output.shape == (32,)
+    assert torch.isfinite(output).all()
+
+    loss = torch.nn.functional.mse_loss(
+        output,
+        y,
+    )
+
+    loss.backward()
+
+    for parameter in model.parameters():
+
+        assert parameter.grad is not None
+
+        assert torch.isfinite(
+            parameter.grad
+        ).all()

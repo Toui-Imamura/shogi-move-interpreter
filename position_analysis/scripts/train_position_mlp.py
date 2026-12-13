@@ -196,8 +196,26 @@ def train_one(
     )
 
     model = PositionMLP(
+        input_dim=len(dataset.feature_names),
+        hidden1=args.hidden1,
+        hidden2=args.hidden2,
         activation=args.activation,
     ).to(device)
+
+    print(
+        "Architecture:",
+        [
+            len(dataset.feature_names),
+            args.hidden1,
+            args.hidden2,
+            1,
+        ],
+    )
+
+    print(
+        "Parameters:",
+        sum(p.numel() for p in model.parameters()),
+    )
 
     optimizer = torch.optim.Adam(
         model.parameters(),
@@ -205,7 +223,29 @@ def train_one(
         weight_decay=0.0,
     )
 
-    criterion = nn.MSELoss()
+    if args.loss == "mse":
+
+        criterion = nn.MSELoss()
+
+    elif args.loss == "mae":
+
+        criterion = nn.L1Loss()
+
+    elif args.loss == "huber":
+
+        criterion = nn.HuberLoss(
+            delta=args.huber_delta
+        )
+
+    else:
+
+        raise ValueError(args.loss)
+
+    print("Loss function:", args.loss)
+    print("Lambda ridge:", args.lambda_ridge)
+
+    if args.loss == "huber":
+        print("Huber delta:", args.huber_delta)
 
     best_mae = float("inf")
     best_epoch = 0
@@ -241,6 +281,20 @@ def train_one(
                 batch_y,
             )
 
+            data_loss = loss
+
+            l2_penalty = sum(
+                parameter.square().sum()
+                for name, parameter
+                in model.named_parameters()
+                if name.endswith(".weight")
+            )
+
+            loss = (
+                data_loss
+                + args.lambda_ridge * l2_penalty
+            )
+
             loss.backward()
             optimizer.step()
 
@@ -251,6 +305,13 @@ def train_one(
             count += len(batch_y)
 
         train_loss = loss_sum / count
+
+        weight_sum_sq = sum(
+            parameter.detach().square().sum().item()
+            for name, parameter
+            in model.named_parameters()
+            if name.endswith(".weight")
+        )
 
         valid_pred = predict(
             model,
@@ -268,7 +329,11 @@ def train_one(
 
         history.append({
             "epoch": epoch,
-            "train_mse_transformed": train_loss,
+            "weight_sum_sq": weight_sum_sq,
+            "l2_penalty": (
+                args.lambda_ridge * weight_sum_sq
+            ),
+            "train_loss_transformed": train_loss,
             "valid_mae": mae,
             "valid_rmse": rmse,
         })
@@ -328,6 +393,19 @@ def train_one(
 
     result = {
         "method": method,
+        "lambda_ridge": args.lambda_ridge,
+        "weight_sum_sq": sum(
+            parameter.detach().square().sum().item()
+            for name, parameter
+            in model.named_parameters()
+            if name.endswith(".weight")
+        ),
+        "loss": args.loss,
+        "huber_delta": (
+            args.huber_delta
+            if args.loss == "huber"
+            else None
+        ),
         "best_epoch": best_epoch,
         "target_transform": asdict(transform),
         "train": metrics(
@@ -360,7 +438,12 @@ def train_one(
                 standardizer.std.tolist()
             ),
             "target_transform": asdict(transform),
-            "architecture": [12, 64, 32, 1],
+            "architecture": [
+                len(dataset.feature_names),
+                args.hidden1,
+                args.hidden2,
+                1,
+            ],
             "activation": args.activation,
             "best_epoch": best_epoch,
             "perspective": "side_to_move",
@@ -462,7 +545,49 @@ def main():
         default=10000,
     )
 
+    parser.add_argument(
+        "--loss",
+        choices=["mse", "mae", "huber"],
+        default="mse",
+    )
+
+    parser.add_argument(
+        "--huber-delta",
+        type=float,
+        default=1.0,
+    )
+
+    parser.add_argument(
+        "--hidden1",
+        type=int,
+        default=64,
+    )
+
+    parser.add_argument(
+        "--hidden2",
+        type=int,
+        default=32,
+    )
+
+    parser.add_argument(
+        "--lambda-ridge",
+        type=float,
+        default=0.0,
+    )
+
     args = parser.parse_args()
+
+    if not np.isfinite(args.lambda_ridge):
+        parser.error("Invalid lambda-ridge")
+
+    if args.lambda_ridge < 0:
+        parser.error("Invalid lambda-ridge")
+
+    if args.hidden1 <= 0 or args.hidden2 <= 0:
+        parser.error("Invalid hidden layer size")
+
+    if args.huber_delta <= 0:
+        parser.error("Invalid Huber delta")
 
     if args.epochs <= 0 or args.patience <= 0:
         parser.error("Invalid training settings")
