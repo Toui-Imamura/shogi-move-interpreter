@@ -26,6 +26,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from position_analysis.training.dataset import (
     load_dataset,
     split_dataset,
+    load_fixed_split,
 )
 
 from position_analysis.training.preprocessing import (
@@ -575,6 +576,12 @@ def main():
         default=0.0,
     )
 
+    parser.add_argument(
+        "--split-file",
+        type=str,
+        default=None,
+    )
+
     args = parser.parse_args()
 
     if not np.isfinite(args.lambda_ridge):
@@ -619,11 +626,21 @@ def main():
         score_limit=args.score_limit,
     )
 
-    split = split_dataset(
-        dataset,
-        seed=args.seed,
-        block_size=args.block_size,
-    )
+    if args.split_file is not None:
+
+        split = load_fixed_split(
+            dataset,
+            Path(args.split_file),
+            block_size=args.block_size,
+        )
+
+    else:
+
+        split = split_dataset(
+            dataset,
+            seed=args.seed,
+            block_size=args.block_size,
+        )
 
     standardizer = FeatureStandardizer.fit(
         dataset.X[split.train]

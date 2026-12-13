@@ -187,3 +187,85 @@ def split_dataset(
         valid=valid,
         test=test,
     )
+
+
+def load_fixed_split(
+    dataset: PositionDataset,
+    path: Path,
+    block_size: int = 10000,
+) -> DatasetSplit:
+    """保存されたrecord_indexから分割を復元する。"""
+
+    indices = dataset.record_index
+
+    if len(np.unique(indices)) != len(indices):
+        raise ValueError("Duplicate record_index")
+
+    lookup = {
+        int(index): i
+        for i, index in enumerate(indices)
+    }
+
+    with np.load(path, allow_pickle=False) as saved:
+
+        def restore(name):
+            values = saved[name]
+
+            if len(np.unique(values)) != len(values):
+                raise ValueError(
+                    f"Duplicate indices: {name}"
+                )
+
+            return np.asarray(
+                [lookup[int(v)] for v in values],
+                dtype=np.int64,
+            )
+
+        train = restore("train")
+        valid = restore("valid")
+        test = restore("test")
+
+    combined = np.concatenate([
+        train, valid, test
+    ])
+
+    assert len(np.unique(combined)) == len(combined)
+
+    assert len(train) > 0
+    assert len(valid) > 0
+    assert len(test) > 0
+
+    keys = np.ascontiguousarray(
+        dataset.hcp
+    ).view(
+        np.dtype((np.void, 32))
+    ).reshape(-1)
+
+    groups = indices // block_size
+
+    for a, b in (
+        (train, valid),
+        (train, test),
+        (valid, test),
+    ):
+
+        assert not np.intersect1d(
+            keys[a], keys[b]
+        ).size
+
+        assert not np.intersect1d(
+            groups[a], groups[b]
+        ).size
+
+    print("\n===== FIXED DATA SPLIT =====")
+    print("Source:", path)
+    print("Train:", len(train))
+    print("Valid:", len(valid))
+    print("Test:", len(test))
+    print("Cross-split duplicates: 0")
+
+    return DatasetSplit(
+        train=train,
+        valid=valid,
+        test=test,
+    )
