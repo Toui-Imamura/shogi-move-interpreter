@@ -257,3 +257,79 @@ def test_invalid_color():
     with pytest.raises(ValueError):
 
         king_legal_targets(board, 2)
+
+
+def test_non_turn_king_in_checked_position():
+
+    board = make_board(
+        "k3r4/9/9/9/4K4/9/9/9/9 b - 1"
+    )
+
+    assert board.is_check()
+
+    targets = king_legal_targets(
+        board,
+        cshogi.WHITE,
+    )
+
+    assert set(targets) == {
+        square("8a"),
+        square("8b"),
+        square("9b"),
+    }
+
+
+def test_non_turn_king_cannot_capture_defended_piece():
+
+    board = make_board(
+        "k3r4/P8/9/9/4K4/9/9/9/R8 b - 1"
+    )
+
+    assert board.is_check()
+
+    targets = king_legal_targets(
+        board,
+        cshogi.WHITE,
+    )
+
+    assert square("9b") not in targets
+
+
+def test_checked_position_perspective_symmetry():
+
+    board = make_board(
+        "k3r4/9/9/9/4K4/9/9/9/9 b - 1"
+    )
+
+    black = p11_king_escape(
+        board,
+        cshogi.BLACK,
+    )
+
+    white = p11_king_escape(
+        board,
+        cshogi.WHITE,
+    )
+
+    assert black.value == -white.value
+
+    assert (
+        black.own_safe_squares
+        == white.opponent_safe_squares
+    )
+
+
+def test_checked_position_not_modified():
+
+    board = make_board(
+        "k3r4/9/9/9/4K4/9/9/9/9 b - 1"
+    )
+
+    before = board.sfen()
+
+    p11_king_escape(
+        board,
+        cshogi.BLACK,
+    )
+
+    assert board.sfen() == before

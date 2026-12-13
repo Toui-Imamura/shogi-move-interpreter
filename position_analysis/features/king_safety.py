@@ -288,11 +288,62 @@ class P11Result:
     opponent_safe_squares: tuple[int, ...]
 
 
+def _hypothetical_king_targets(
+    board: cshogi.Board,
+    color: int,
+) -> tuple[int, ...]:
+    """王手局面における非手番側の玉の仮想安全移動先."""
+
+    from .common import movement_targets
+
+    king = board.king_square(color)
+    enemy = opponent(color)
+
+    pieces = list(board.pieces)
+
+    targets = []
+
+    for target in movement_targets(board, king):
+
+        # 玉の移動後の駒配置
+        moved_pieces = pieces.copy()
+
+        moved_pieces[target] = moved_pieces[king]
+        moved_pieces[king] = cshogi.NONE
+
+        # cshogiに不正な手番の合法手生成をさせず、
+        # 仮想盤面上の幾何学的な利きだけを計算する。
+        class PositionView:
+
+            def __init__(self, values):
+                self.pieces = values
+
+            def piece_type(self, square):
+                return self.pieces[square] & 15
+
+        position = PositionView(moved_pieces)
+
+        enemy_attacks = build_attack_map(
+            position,
+            enemy,
+        )
+
+        attacked = any(
+            target in squares
+            for squares in enemy_attacks.values()
+        )
+
+        if not attacked:
+            targets.append(target)
+
+    return tuple(sorted(targets))
+
+
 def king_legal_targets(
     board: cshogi.Board,
     color: int,
 ) -> tuple[int, ...]:
-    """指定した側の玉の合法移動先を取得する."""
+    """指定した側の玉の安全な移動先を取得する."""
 
     if color not in (
         cshogi.BLACK,
@@ -304,10 +355,16 @@ def king_legal_targets(
 
         target_board = board
 
+    elif board.is_check():
+
+        # 王手局面での単純な手番反転を避ける
+        return _hypothetical_king_targets(
+            board,
+            color,
+        )
+
     else:
 
-        # 元の盤面を変更せず、
-        # 指定した側を手番とする盤面を生成する。
         parts = board.sfen().split()
 
         parts[1] = (
