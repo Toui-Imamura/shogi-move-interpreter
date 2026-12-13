@@ -140,3 +140,263 @@ def p05_threat(
         )),
         details=details,
     )
+
+
+# ============================================================
+# P06: 攻撃の集中
+# ============================================================
+
+@dataclass(frozen=True)
+class ConcentrationDetail:
+    target: ThreatDetail
+    score: float
+
+
+@dataclass(frozen=True)
+class P06Result:
+    own_value: float
+    opponent_value: float
+    value: float
+
+    own_details: tuple[ConcentrationDetail, ...]
+    opponent_details: tuple[ConcentrationDetail, ...]
+
+
+def concentration_score(
+    piece_value: float,
+    attack_count: int,
+    defense_count: int,
+) -> float:
+    """複数の駒による集中攻撃のスコア."""
+
+    return (
+        piece_value
+        * max(0, attack_count - 1)
+        / (1.0 + defense_count)
+    )
+
+
+def concentration_details(
+    board: cshogi.Board,
+    color: int,
+) -> tuple[ConcentrationDetail, ...]:
+
+    result = []
+
+    for item in threat_details(board, color):
+
+        if item.attack_count < 2:
+            continue
+
+        score = concentration_score(
+            piece_value=item.target_value,
+            attack_count=item.attack_count,
+            defense_count=item.defense_count,
+        )
+
+        result.append(
+            ConcentrationDetail(
+                target=item,
+                score=score,
+            )
+        )
+
+    return tuple(result)
+
+
+def p06_concentration(
+    board: cshogi.Board,
+    perspective: int,
+) -> P06Result:
+
+    own_details = concentration_details(
+        board,
+        perspective,
+    )
+
+    enemy_details = concentration_details(
+        board,
+        opponent(perspective),
+    )
+
+    own = float(sum(
+        item.score for item in own_details
+    ))
+
+    enemy = float(sum(
+        item.score for item in enemy_details
+    ))
+
+    return P06Result(
+        own_value=own,
+        opponent_value=enemy,
+        value=own - enemy,
+        own_details=own_details,
+        opponent_details=enemy_details,
+    )
+
+
+# ============================================================
+# P07: 攻撃拠点
+# ============================================================
+
+@dataclass(frozen=True)
+class OutpostDetail:
+    square: int
+    piece_type: int
+    piece_value: float
+
+    supporters: tuple[int, ...]
+    attackers: tuple[int, ...]
+
+    score: float
+
+    @property
+    def support_count(self) -> int:
+        return len(self.supporters)
+
+    @property
+    def attack_count(self) -> int:
+        return len(self.attackers)
+
+
+@dataclass(frozen=True)
+class P07Result:
+    own_value: float
+    opponent_value: float
+    value: float
+
+    own_details: tuple[OutpostDetail, ...]
+    opponent_details: tuple[OutpostDetail, ...]
+
+
+def is_enemy_camp(
+    square: int,
+    color: int,
+) -> bool:
+    """指定した側から見て敵陣内か判定する."""
+
+    from .common import square_to_coords
+
+    _, rank = square_to_coords(square)
+
+    if color == cshogi.BLACK:
+        return rank <= 2
+
+    if color == cshogi.WHITE:
+        return rank >= 6
+
+    raise ValueError(f"Invalid color: {color}")
+
+
+def outpost_score(
+    piece_value: float,
+    support_count: int,
+    attack_count: int,
+) -> float:
+
+    return (
+        piece_value
+        * support_count
+        / (1.0 + attack_count)
+    )
+
+
+def outpost_details(
+    board: cshogi.Board,
+    color: int,
+) -> tuple[OutpostDetail, ...]:
+
+    own_map = build_attack_map(
+        board,
+        color,
+    )
+
+    enemy_map = build_attack_map(
+        board,
+        opponent(color),
+    )
+
+    result = []
+
+    for piece in iter_pieces(board, color):
+
+        if piece.piece_type == cshogi.KING:
+            continue
+
+        if not is_enemy_camp(
+            piece.square,
+            color,
+        ):
+            continue
+
+        supporters = tuple(
+            sorted(
+                square
+                for square, targets in own_map.items()
+                if square != piece.square
+                and piece.square in targets
+            )
+        )
+
+        if not supporters:
+            continue
+
+        attackers = tuple(
+            sorted(
+                square
+                for square, targets in enemy_map.items()
+                if piece.square in targets
+            )
+        )
+
+        score = outpost_score(
+            piece_value=piece.value,
+            support_count=len(supporters),
+            attack_count=len(attackers),
+        )
+
+        result.append(
+            OutpostDetail(
+                square=piece.square,
+                piece_type=piece.piece_type,
+                piece_value=piece.value,
+                supporters=supporters,
+                attackers=attackers,
+                score=score,
+            )
+        )
+
+    return tuple(result)
+
+
+def p07_outpost(
+    board: cshogi.Board,
+    perspective: int,
+) -> P07Result:
+
+    own_details = outpost_details(
+        board,
+        perspective,
+    )
+
+    enemy_details = outpost_details(
+        board,
+        opponent(perspective),
+    )
+
+    own = float(sum(
+        item.score for item in own_details
+    ))
+
+    enemy = float(sum(
+        item.score for item in enemy_details
+    ))
+
+    return P07Result(
+        own_value=own,
+        opponent_value=enemy,
+        value=own - enemy,
+        own_details=own_details,
+        opponent_details=enemy_details,
+    )
