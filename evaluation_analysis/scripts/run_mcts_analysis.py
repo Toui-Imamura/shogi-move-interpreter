@@ -53,6 +53,200 @@ from evaluation_analysis.analysis.variation_aggregation import (
 )
 
 
+from evaluation_analysis.analysis.geometry_change import (
+    analyze_geometry_change,
+)
+
+from evaluation_analysis.search.variation_geometry import (
+    analyze_variation_geometry,
+)
+
+from evaluation_analysis.evaluators.bona_piece import (
+    square_to_usi,
+)
+
+
+def square_labels(squares):
+
+    return [
+        square_to_usi(square)
+        for square in sorted(squares)
+    ]
+
+
+def print_geometry_change(result):
+
+    transition = result.transition
+    moved = result.moved_piece
+
+    print("Move:", transition.move_usi)
+    print("Mover:", transition.mover)
+    print("Capture:", transition.is_capture)
+    print("Promotion:", transition.is_promotion)
+    print("Drop:", transition.is_drop)
+
+    print(
+        "Moved piece:",
+        square_to_usi(moved.before.square)
+        if moved.before else "HAND",
+        "->",
+        square_to_usi(moved.after.square),
+    )
+
+    print(
+        "Added attacks:",
+        square_labels(moved.added_attacks),
+    )
+
+    print(
+        "Removed attacks:",
+        square_labels(moved.removed_attacks),
+    )
+
+    print(
+        "Supporters:",
+        square_labels(moved.before.supporters)
+        if moved.before else [],
+        "->",
+        square_labels(moved.after.supporters),
+    )
+
+    print(
+        "Attackers:",
+        square_labels(moved.before.attackers)
+        if moved.before else [],
+        "->",
+        square_labels(moved.after.attackers),
+    )
+
+    print(
+        "Own king distance:",
+        moved.before.own_king_distance
+        if moved.before else None,
+        "->",
+        moved.after.own_king_distance,
+    )
+
+    print(
+        "Opponent king distance:",
+        moved.before.opponent_king_distance
+        if moved.before else None,
+        "->",
+        moved.after.opponent_king_distance,
+    )
+
+    print(
+        "Added movement targets:",
+        square_labels(moved.added_movement_targets),
+    )
+
+    print(
+        "Removed movement targets:",
+        square_labels(moved.removed_movement_targets),
+    )
+
+    if result.captured_piece is not None:
+
+        print(
+            "Captured piece:",
+            square_to_usi(result.captured_piece.square),
+            "type=", result.captured_piece.piece_type,
+        )
+
+    print("Other piece changes:")
+
+    for change in result.other_piece_changes:
+
+        print(
+            " ",
+            square_to_usi(change.before.square),
+            "color=", change.before.color,
+            "type=", change.before.piece_type,
+        )
+
+        if change.added_attacks:
+            print(
+                "    Added attacks:",
+                square_labels(change.added_attacks),
+            )
+
+        if change.removed_attacks:
+            print(
+                "    Removed attacks:",
+                square_labels(change.removed_attacks),
+            )
+
+        if change.added_movement_targets:
+            print(
+                "    Added movement targets:",
+                square_labels(
+                    change.added_movement_targets
+                ),
+            )
+
+        if change.removed_movement_targets:
+            print(
+                "    Removed movement targets:",
+                square_labels(
+                    change.removed_movement_targets
+                ),
+            )
+
+        if change.before.supporters != change.after.supporters:
+            print(
+                "    Supporters:",
+                square_labels(change.before.supporters),
+                "->",
+                square_labels(change.after.supporters),
+            )
+
+        if change.before.attackers != change.after.attackers:
+            print(
+                "    Attackers:",
+                square_labels(change.before.attackers),
+                "->",
+                square_labels(change.after.attackers),
+            )
+
+        if (
+            change.before.own_king_distance
+            != change.after.own_king_distance
+        ):
+            print(
+                "    Own king distance:",
+                change.before.own_king_distance,
+                "->",
+                change.after.own_king_distance,
+            )
+
+        if (
+            change.before.opponent_king_distance
+            != change.after.opponent_king_distance
+        ):
+            print(
+                "    Opponent king distance:",
+                change.before.opponent_king_distance,
+                "->",
+                change.after.opponent_king_distance,
+            )
+
+    print("Square effect changes:")
+
+    for change in result.square_effect_changes:
+
+        print(
+            " ",
+            square_to_usi(change.square),
+            f"Black={change.black_delta:+d}",
+            f"White={change.white_delta:+d}",
+        )
+
+    print(
+        "Relative piece records:",
+        len(result.relative_piece_changes),
+    )
+
+
 def print_aggregation(results, threshold, epsilon, limit):
 
     analyses = [
@@ -344,6 +538,11 @@ def main():
         action="store_true",
     )
 
+    parser.add_argument(
+        "--geometry",
+        action="store_true",
+    )
+
     args = parser.parse_args()
 
     root = Path("/workspace/YaneuraOu")
@@ -456,6 +655,54 @@ def main():
             f"depth={len(moves)}",
             f"weight={v.visits / total_visits:.5f}",
             moves,
+        )
+
+    if args.geometry:
+
+        geometry_start = time.perf_counter()
+
+        print("\n===== TARGET MOVE GEOMETRY =====")
+
+        target_geometry = analyze_geometry_change(
+            transition
+        )
+
+        print_geometry_change(target_geometry)
+
+        print("\n===== FUTURE VARIATION GEOMETRY =====")
+
+        geometry_results = analyze_variation_geometry(
+            transition,
+            variations,
+        )
+
+        for i, result in enumerate(
+            geometry_results, start=1
+        ):
+
+            print(f"\nGEOMETRY VARIATION {i}")
+            print("Visits:", result.visits)
+            print("Moves:", result.moves)
+            print("Length:", result.length)
+
+            for step in result.steps:
+
+                side = (
+                    "OWN"
+                    if step.is_own_move
+                    else "OPP"
+                )
+
+                print(
+                    f"\n--- PLY {step.ply}: "
+                    f"{side} {step.move_usi} ---"
+                )
+
+                print_geometry_change(step.geometry)
+
+        print(
+            "\nGeometry analysis seconds:",
+            time.perf_counter() - geometry_start,
         )
 
     configs = [
