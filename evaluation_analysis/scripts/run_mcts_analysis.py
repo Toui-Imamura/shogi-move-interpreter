@@ -79,6 +79,16 @@ from evaluation_analysis.explanation.importance_report import (
 )
 
 
+from evaluation_analysis.explanation.analysis_payload import (
+    SCHEMA_VERSION,
+    color_name,
+    build_evaluation_payload,
+    build_geometry_payload,
+    build_future_geometry_payload,
+    save_analysis_payload,
+)
+
+
 def square_labels(squares):
 
     return [
@@ -561,7 +571,19 @@ def main():
         action="store_true",
     )
 
+    parser.add_argument(
+        "--output-json",
+        type=Path,
+        default=None,
+    )
+
     args = parser.parse_args()
+
+    if args.output_json is not None:
+        args.geometry = True
+        args.select = True
+
+    payload = None
 
     root = Path("/workspace/YaneuraOu")
     engines = root / "analysis_engines"
@@ -675,6 +697,68 @@ def main():
             moves,
         )
 
+    if args.output_json is not None:
+
+        payload = {
+            "schema_version": SCHEMA_VERSION,
+
+            "position": {
+                "sfen_before": transition.sfen_before,
+                "sfen_after": transition.sfen_after,
+                "target_move": transition.move_usi,
+                "perspective": color_name(
+                    transition.mover
+                ),
+            },
+
+            "search": {
+                "simulations": args.simulations,
+                "max_depth": args.max_depth,
+                "engine_depth": args.engine_depth,
+                "scale": args.scale,
+                "exploration": args.exploration,
+                "guided": args.guided,
+                "root_visits": tree.visits,
+                "selected_visits": total_visits,
+                "selected_visit_coverage": (
+                    total_visits / max(1, tree.visits)
+                ),
+                "variations": [
+                    {
+                        "variation_id": i,
+                        "moves": [
+                            cshogi.move_to_usi(m)
+                            for m in v.moves
+                        ],
+                        "visits": v.visits,
+                        "weight": v.visits / total_visits,
+                        "search_value_black": v.value,
+                    }
+                    for i, v in enumerate(
+                        variations,
+                        start=1,
+                    )
+                ],
+            },
+
+            "analysis_config": {
+                "top_k": args.top_k,
+                "threshold": args.threshold,
+                "epsilon": args.epsilon,
+                "evaluation_perspective": (
+                    "target_move_mover"
+                ),
+                "future_weights": (
+                    "normalized_selected_root_visits"
+                ),
+                "geometry_type": (
+                    "geometric_attacks_not_legal_moves"
+                ),
+            },
+
+            "evaluation_analysis": {},
+        }
+
     if args.geometry:
 
         geometry_start = time.perf_counter()
@@ -721,6 +805,20 @@ def main():
         print(
             "\nGeometry analysis seconds:",
             time.perf_counter() - geometry_start,
+        )
+
+    if payload is not None:
+
+        payload["board_geometry"] = (
+            build_geometry_payload(
+                target_geometry
+            )
+        )
+
+        payload["future_geometry"] = (
+            build_future_geometry_payload(
+                geometry_results
+            )
         )
 
     configs = [
@@ -876,6 +974,31 @@ def main():
                 after,
                 results,
             )
+
+            if payload is not None:
+
+                payload["evaluation_analysis"][name] = (
+                    build_evaluation_payload(
+                        selection,
+                        before,
+                        after,
+                        results,
+                        future,
+                    )
+                )
+
+    if payload is not None:
+
+        output_path = save_analysis_payload(
+            payload,
+            args.output_json,
+        )
+
+        print("JSON saved:", output_path)
+        print(
+            "JSON bytes:",
+            output_path.stat().st_size,
+        )
 
     print("\nALL MCTS ANALYSIS CHECKS PASSED")
 
