@@ -66,6 +66,19 @@ from evaluation_analysis.evaluators.bona_piece import (
 )
 
 
+from evaluation_analysis.analysis.current_contribution import (
+    analyze_current_contribution,
+)
+
+from evaluation_analysis.analysis.importance_selection import (
+    select_important_terms,
+)
+
+from evaluation_analysis.explanation.importance_report import (
+    print_importance_report,
+)
+
+
 def square_labels(squares):
 
     return [
@@ -543,6 +556,11 @@ def main():
         action="store_true",
     )
 
+    parser.add_argument(
+        "--select",
+        action="store_true",
+    )
+
     args = parser.parse_args()
 
     root = Path("/workspace/YaneuraOu")
@@ -731,6 +749,14 @@ def main():
             cwd=root,
         ) as engine:
 
+            before = (
+                engine.evaluate(
+                    transition.sfen_before
+                )
+                if args.select
+                else None
+            )
+
             results = evaluate_variations(
                 transition,
                 variations,
@@ -797,6 +823,58 @@ def main():
                 threshold=args.threshold,
                 epsilon=args.epsilon,
                 limit=args.top_k,
+            )
+
+        if args.select:
+
+            if not results:
+                raise ValueError(
+                    "No variations for importance selection"
+                )
+
+            selection_start = time.perf_counter()
+
+            after = results[0].positions[0].evaluation
+
+            immediate = analyze_immediate_change(
+                before,
+                after,
+                perspective=transition.mover,
+            )
+
+            current = analyze_current_contribution(
+                after,
+                perspective=transition.mover,
+            )
+
+            temporal = [
+                analyze_temporal(
+                    result,
+                    threshold=args.threshold,
+                    epsilon=args.epsilon,
+                )
+                for result in results
+            ]
+
+            future = aggregate_variations(temporal)
+
+            selection = select_important_terms(
+                immediate,
+                current,
+                future,
+                top_k=args.top_k,
+            )
+
+            print(
+                "Importance selection seconds:",
+                time.perf_counter() - selection_start,
+            )
+
+            print_importance_report(
+                selection,
+                before,
+                after,
+                results,
             )
 
     print("\nALL MCTS ANALYSIS CHECKS PASSED")
