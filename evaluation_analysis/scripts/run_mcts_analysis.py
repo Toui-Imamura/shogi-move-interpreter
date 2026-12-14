@@ -39,6 +39,116 @@ from evaluation_analysis.analysis.immediate_change import (
 )
 
 
+from evaluation_analysis.analysis.temporal_analysis import (
+    analyze_temporal,
+)
+
+from evaluation_analysis.evaluators.term_decoder import (
+    describe_term,
+)
+
+
+def print_temporal(result, threshold, epsilon, limit):
+
+    analysis = analyze_temporal(
+        result,
+        threshold=threshold,
+        epsilon=epsilon,
+    )
+
+    print("\n===== TEMPORAL ANALYSIS =====")
+    print("Evaluator:", analysis.evaluator)
+    print("Length:", analysis.length)
+    print("Visits:", analysis.visits)
+    print("Terms:", len(analysis.terms))
+    print("Material delta:", analysis.material_delta)
+    print("Total delta:", analysis.total_delta)
+
+    initial = result.positions[0].evaluation
+    final = result.positions[-1].evaluation
+
+    initial_terms = initial.term_map()
+    final_terms = final.term_map()
+
+    metrics = [
+        "change_frequency",
+        "mean_abs_change",
+        "own_abs_change",
+        "opponent_abs_change",
+        "positive_persistence",
+        "negative_persistence",
+    ]
+
+    for metric in metrics:
+
+        print(f"\n--- TOP {limit}: {metric} ---")
+
+        items = analysis.ranked(
+            metric=metric,
+            limit=limit,
+        )
+
+        for item in items:
+
+            before_label = describe_term(
+                initial_terms[item.key],
+                initial,
+            )
+
+            after_label = describe_term(
+                final_terms[item.key],
+                final,
+            )
+
+            print(
+                f"{getattr(item, metric):.5f}",
+                before_label,
+                "->",
+                after_label,
+            )
+
+            print(
+                f"  Scores: {item.scores}",
+                f"Frequency: {item.change_frequency:.3f}",
+                f"Abs change: {item.total_abs_change:.3f}",
+            )
+
+            print(
+                f"  Own: {item.own_signed_change:+.3f}",
+                f"Opponent: {item.opponent_signed_change:+.3f}",
+                f"Mean: {item.mean_score:+.3f}",
+            )
+
+            print(
+                f"  Positive persistence: "
+                f"{item.positive_persistence:.3f}",
+                f"Negative persistence: "
+                f"{item.negative_persistence:.3f}",
+            )
+
+            print(
+                f"  Index changes: {item.index_change_count}",
+                f"Value changes: {item.change_count}",
+            )
+
+            for step in item.steps:
+
+                if step.delta != 0:
+
+                    side = (
+                        "OWN"
+                        if step.is_own_move
+                        else "OPP"
+                    )
+
+                    print(
+                        f"    ply={step.ply}",
+                        side,
+                        step.move_usi,
+                        f"delta={step.delta:+.5f}",
+                    )
+
+
 def main():
 
     parser = argparse.ArgumentParser()
@@ -92,6 +202,29 @@ def main():
     parser.add_argument(
         "--guided",
         action="store_true",
+    )
+
+    parser.add_argument(
+        "--temporal",
+        action="store_true",
+    )
+
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=20.0,
+    )
+
+    parser.add_argument(
+        "--epsilon",
+        type=float,
+        default=0.0,
+    )
+
+    parser.add_argument(
+        "--top-k",
+        type=int,
+        default=5,
     )
 
     args = parser.parse_args()
@@ -283,6 +416,15 @@ def main():
                     )
 
                 previous = evaluation
+
+            if args.temporal:
+
+                print_temporal(
+                    result,
+                    threshold=args.threshold,
+                    epsilon=args.epsilon,
+                    limit=args.top_k,
+                )
 
     print("\nALL MCTS ANALYSIS CHECKS PASSED")
 
