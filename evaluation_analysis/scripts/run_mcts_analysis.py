@@ -48,6 +48,118 @@ from evaluation_analysis.evaluators.term_decoder import (
 )
 
 
+from evaluation_analysis.analysis.variation_aggregation import (
+    aggregate_variations,
+)
+
+
+def print_aggregation(results, threshold, epsilon, limit):
+
+    analyses = [
+        analyze_temporal(
+            result,
+            threshold=threshold,
+            epsilon=epsilon,
+        )
+        for result in results
+    ]
+
+    aggregation = aggregate_variations(analyses)
+
+    initial = results[0].positions[0].evaluation
+    initial_terms = initial.term_map()
+
+    print("\n===== VARIATION AGGREGATION =====")
+    print("Evaluator:", aggregation.evaluator)
+    print("Variations:", aggregation.variation_count)
+    print("Total visits:", aggregation.total_visits)
+    print("Weights:", aggregation.weights)
+    print("Terms:", len(aggregation.terms))
+    print("Total delta:", aggregation.total_delta)
+
+    metrics = [
+        "change_frequency",
+        "mean_abs_change",
+        "own_mean_abs_change",
+        "opponent_mean_abs_change",
+        "positive_persistence",
+        "negative_persistence",
+        "positive_strength",
+        "negative_strength",
+        "change_coverage",
+    ]
+
+    for metric in metrics:
+
+        print(f"\n--- TOP {limit}: {metric} ---")
+
+        for item in aggregation.ranked(
+            metric=metric,
+            limit=limit,
+        ):
+
+            label = describe_term(
+                initial_terms[item.key],
+                initial,
+            )
+
+            print(
+                f"{getattr(item, metric):.5f}",
+                item.key,
+                label,
+            )
+
+            print(
+                f"  Frequency={item.change_frequency:.4f}",
+                f"AbsChange={item.mean_abs_change:.4f}",
+                f"Coverage={item.change_coverage:.4f}",
+            )
+
+            print(
+                f"  Own={item.own_signed_change:+.4f}",
+                f"Opponent={item.opponent_signed_change:+.4f}",
+                f"Mean={item.mean_score:+.4f}",
+            )
+
+            print(
+                f"  PosPersistence={item.positive_persistence:.4f}",
+                f"NegPersistence={item.negative_persistence:.4f}",
+            )
+
+            print(
+                f"  PosStrength={item.positive_strength:.4f}",
+                f"NegStrength={item.negative_strength:.4f}",
+            )
+
+            for evidence in item.evidence:
+
+                stats = evidence.stats
+
+                print(
+                    f"    V{evidence.variation_index}",
+                    f"weight={evidence.weight:.4f}",
+                    f"freq={stats.change_frequency:.4f}",
+                    f"mean={stats.mean_score:+.4f}",
+                    f"scores={stats.scores}",
+                )
+
+                for step in stats.steps:
+
+                    if step.delta != 0:
+
+                        side = (
+                            "OWN"
+                            if step.is_own_move
+                            else "OPP"
+                        )
+
+                        print(
+                            f"      {side}",
+                            step.move_usi,
+                            f"delta={step.delta:+.5f}",
+                        )
+
+
 def print_temporal(result, threshold, epsilon, limit):
 
     analysis = analyze_temporal(
@@ -225,6 +337,11 @@ def main():
         "--top-k",
         type=int,
         default=5,
+    )
+
+    parser.add_argument(
+        "--aggregate",
+        action="store_true",
     )
 
     args = parser.parse_args()
@@ -425,6 +542,15 @@ def main():
                     epsilon=args.epsilon,
                     limit=args.top_k,
                 )
+
+        if args.aggregate and results:
+
+            print_aggregation(
+                results,
+                threshold=args.threshold,
+                epsilon=args.epsilon,
+                limit=args.top_k,
+            )
 
     print("\nALL MCTS ANALYSIS CHECKS PASSED")
 
